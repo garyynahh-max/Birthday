@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#100d24">
+  <meta name="description" content="A dreamy midnight birthday surprise for Guriiiii, made with love by Guriiiiii.">
+  <title>For Guriiiii ✦ A Midnight Birthday</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <div class="night-sky" aria-hidden="true">
+    <span class="moon">☾</span>
+    <span class="sky-rose rose-one">✿</span>
+    <span class="sky-rose rose-two">❀</span>
+    <span class="sky-rose rose-three">✿</span>
+    <span class="sky-heart sky-heart-one">♡</span>
+    <span class="sky-heart sky-heart-two">♡</span>
+  </div>
+  <canvas id="fxCanvas" aria-hidden="true"></canvas>
+  <div id="reactionLayer" class="reaction-layer" aria-hidden="true"></div>
+  <div id="reactionBanner" class="reaction-banner hidden" role="status" aria-live="polite"></div>
+
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="#"><span class="brand-mark">♡</span><span>ACROSS THE MILES</span></a>
+      <div class="top-note"><span class="live-dot"></span> FOR GURIIIII ❤️ · BY YOUR GURIIIIII</div>
+    </header>
+
+    <section id="welcome" class="welcome view">
+      <div class="eyebrow"><span>✦</span> A MIDNIGHT SURPRISE FOR GURIIIII ❤️ <span>✦</span></div>
+      <h1>For <em>Guriiiii,</em><br>my favourite star.</h1>
+      <p class="intro">Even under different skies, my heart is celebrating right beside you.</p>
+      <div class="welcome-card glass">
+        <div class="tiny-stars">✦　·　☾　·　✧　·　✦</div>
+        <div class="moon-heart"><span>☾</span><i>♥</i></div>
+        <p class="script">A little universe, just for you</p>
+        <p class="muted">Roses, moonlight and all my love — from Your Guriiiiii.</p>
+
+        <div class="role-toggle" role="group" aria-label="Select your role">
+          <button type="button" id="roleHostBtn" class="role-pill active">I'm Guriiiiii (Host)</button>
+          <button type="button" id="roleRecipientBtn" class="role-pill">I'm Guriiiii (Birthday Girl)</button>
+        </div>
+
+        <div class="form-grid">
+          <label>Your name<input id="yourName" maxlength="40" value="Guriiiiii" placeholder="Your name" autocomplete="nickname"></label>
+          <label>Birthday girl's name<input id="herName" maxlength="40" value="Guriiiii" placeholder="Her name"></label>
+        </div>
+
+        <label class="room-label">Private room code <span class="hint">Share the same code with each other</span>
+          <div class="room-input"><input id="roomCode" maxlength="32" placeholder="e.g. OUR-BIRTHDAY-2026"><button id="generateRoom" class="mini-button" type="button">Generate</button></div>
+        </label>
+
+        <div id="hostMessageBuilder" class="host-message-builder">
+          <div class="builder-header">
+            <span class="section-kicker">WRITE SOMETHING FROM YOUR HEART ❤️</span>
+            <div class="builder-tabs">
+              <button type="button" id="welcomeEditTab" class="tab-pill active">Edit</button>
+              <button type="button" id="welcomePreviewTab" class="tab-pill">Preview</button>
+            </div>
+          </div>
+          <textarea id="hostWelcomeMessage" maxlength="5000" rows="7" placeholder="Write your personal birthday message for Guriiiii…"></textarea>
+          <div id="hostWelcomePreview" class="message-preview hidden"></div>
+          <div class="builder-actions">
+            <span id="welcomeSaveStatus" class="save-status">Saved to this room when you click Save Message</span>
+            <button type="button" id="saveWelcomeMessageBtn" class="mini-button save-msg-btn">Save Message</button>
+          </div>
+        </div>
+
+        <button id="enterBtn" class="primary-button">Enter our little world <span>↗</span></button>
+        <p class="privacy-note">A private two-person room · No account required</p>
+        <p class="made-for">A universe of wishes, wrapped around you. <span>✧</span></p>
+      </div>
+      <p class="footer-line">MADE WITH LOVE, ACROSS EVERY MILE <span>♡</span></p>
+    </section>
+
+    <section id="celebration" class="celebration view hidden">
+      <div class="celebration-heading">
+        <div class="eyebrow"><span>☾</span> TONIGHT, EVERY STAR IS WISHING FOR YOU <span>✦</span></div>
+        <h2>Happy Birthday, <em id="herHeading">Guriiiii ❤️</em> <span class="heading-heart">♡</span></h2>
+        <p class="intro">From Your Guriiiiii, with all the love in this universe. If I could, I'd be right there beside you.</p>
+      </div>
+
+      <section class="call-panel glass">
+        <div class="panel-heading"><div><span class="section-kicker">OUR LITTLE WINDOW</span><h3>Face to face, miles apart.</h3></div><div class="connection-group"><span class="camera-pill" id="cameraStatus">Camera off</span><div class="connection"><span class="live-dot waiting" id="connectionDot"></span><span id="connectionText">Waiting for your person</span></div></div></div>
+        <div class="video-grid">
+          <div class="video-tile remote-tile"><video id="remoteVideo" autoplay playsinline></video><div id="remotePlaceholder" class="video-placeholder"><span class="placeholder-heart">♡</span><b id="remotePlaceholderTitle">Waiting for your person</b><small id="remotePlaceholderNote">They'll appear here when they join.</small></div><span class="video-name" id="remoteName">Guriiiii</span></div>
+          <div class="video-tile local-tile"><video id="localVideo" autoplay muted playsinline></video><div id="localPlaceholder" class="video-placeholder"><span class="placeholder-heart">✧</span><b id="localPlaceholderTitle">Camera off</b><small id="localPlaceholderNote">Click Camera to preview your video.</small></div><span class="video-name" id="localNameBadge">YOU</span></div>
+        </div>
+        <div class="call-controls">
+          <button id="cameraBtn" class="control-button" type="button" title="Turn camera on" aria-pressed="false">▣ <span>Camera</span></button>
+          <button id="micBtn" class="control-button" type="button" title="Mute or unmute microphone" aria-pressed="false">♩ <span>Mute</span></button>
+          <button id="hangupBtn" class="control-button end-call" type="button" title="Leave call">✕ <span>Leave</span></button>
+          <button id="copyInviteBtn" class="control-button" type="button" title="Copy invitation">↗ <span>Invite</span></button>
+        </div>
+        <p class="call-footnote" id="callFootnote">Click Camera anytime to preview your video. Both people should open the same room link.</p>
+      </section>
+
+      <section class="cake-section">
+        <div class="section-kicker">MOONLIGHT, ROSES & A THOUSAND KISSES</div>
+        <h3 class="section-title">Make a wish, <em id="cakeHerName">Guriiiii.</em></h3>
+        <p class="section-copy">I wish I could place this cake in front of you and see your smile up close. Until then, let this little moonlit moment be ours.</p>
+        <div class="cake-stage">
+          <div class="cake-glow"></div>
+          <div class="cake" id="cake">
+            <div class="candles"><div class="candle"><i class="flame"></i><span class="candle-smoke"></span></div><div class="candle"><i class="flame"></i><span class="candle-smoke"></span></div><div class="candle"><i class="flame"></i><span class="candle-smoke"></span></div></div>
+            <div class="cake-top"><span class="cake-berry">✿</span><span class="cake-berry">♥</span><span class="cake-berry">✿</span></div>
+            <div class="cake-layer layer-top"><span class="icing-drip"></span></div>
+            <div class="cake-layer layer-bottom"><span class="icing-drip"></span></div>
+            <div class="cake-plate"></div>
+            <div class="cake-slice" id="cakeSlice"></div>
+          </div>
+          <div class="cake-caption" id="cakeCaption">A whole cake, saved for your special day.</div>
+        </div>
+        <div class="cake-actions">
+          <button id="blowBtn" class="secondary-button">✧ &nbsp; Blow the candles</button>
+          <button id="cutBtn" class="primary-button cut-button">♡ &nbsp; Cut our cake</button>
+        </div>
+        <p class="sync-note"><span class="live-dot"></span> Your celebration moments sync across both screens.</p>
+      </section>
+
+      <section class="memory-grid">
+        <article class="memory-card glass">
+          <span class="card-icon">💌</span><div class="section-kicker">FROM YOUR GURIIIIII</div>
+          <h3>A little letter</h3>
+          <p id="letterText"></p>
+          <div class="letter-actions">
+            <button id="reopenEnvelopeBtn" class="text-button" type="button">Read my letter 💌 ↗</button>
+            <button id="editLetterBtn" class="text-button hidden" type="button">Edit message ↗</button>
+          </div>
+        </article>
+        <article class="memory-card glass">
+          <span class="card-icon">✨</span><div class="section-kicker">LITTLE THINGS, BIG FEELINGS</div>
+          <h3>Send a little love</h3>
+          <p>Choose a reaction and send it live across the miles to light up their screen.</p>
+          <div class="reaction-row">
+            <button class="reaction" type="button" data-kind="heart" data-reaction="❤️" title="Floating hearts">❤️</button>
+            <button class="reaction" type="button" data-kind="kiss" data-reaction="😘" title="Animated kiss">😘</button>
+            <button class="reaction" type="button" data-kind="hug" data-reaction="🤗" title="Virtual hug">🤗</button>
+            <button class="reaction" type="button" data-kind="rose" data-reaction="🌹" title="Falling rose petals">🌹</button>
+            <button class="reaction" type="button" data-kind="sparkle" data-reaction="✨" title="Stars & sparkles">✨</button>
+          </div>
+          <button id="hugBtn" class="text-button" type="button">Send a warm virtual hug 🤗 ↗</button>
+        </article>
+      </section>
+
+      <section class="music-panel glass">
+        <div class="music-top">
+          <div class="music-icon">♫</div>
+          <div class="music-copy">
+            <b>Our birthday soundtrack</b>
+            <small id="musicStatus">Upload a song to listen together across both devices.</small>
+            <span id="musicTrackName" class="music-track hidden"></span>
+          </div>
+          <div class="music-actions">
+            <label id="musicUploadLabel" class="upload-button hidden">Choose song<input type="file" id="musicFile" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.webm" hidden></label>
+            <button id="musicUnlockBtn" class="mini-button hidden" type="button">Tap to listen together ♫</button>
+            <button id="musicToggle" class="music-play" type="button" title="Play or pause" disabled>▶</button>
+          </div>
+        </div>
+        <div class="music-controls-row">
+          <input id="musicSeek" class="music-seek" type="range" min="0" max="100" step="0.5" value="0" aria-label="Song position" disabled>
+          <span id="musicTime" class="music-time">0:00 / 0:00</span>
+          <label class="volume-wrap" title="Local volume">
+            <span>🔊</span>
+            <input id="musicVolume" class="music-volume" type="range" min="0" max="1" step="0.05" value="0.85" aria-label="Local volume">
+          </label>
+        </div>
+        <audio id="birthdayAudio" preload="auto"></audio>
+      </section>
+
+      <footer class="end-note">SAME MOON. SAME STARS. ALWAYS YOU, GURIIIII ❤️ <span>♡</span><small class="signature">A birthday universe made by Your Guriiiiii</small></footer>
+    </section>
+  </main>
+
+  <div id="envelopeOverlay" class="envelope-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="envelopeTitle">
+    <div class="envelope-shell glass">
+      <button class="modal-close" id="closeEnvelopeX" type="button" aria-label="Close letter">×</button>
+      <div class="eyebrow"><span>✦</span> FROM YOUR GURIIIIII <span>✦</span></div>
+      <h3 id="envelopeTitle">A little surprise for you, Guriiiii</h3>
+      <p class="envelope-subtitle" id="envelopeSubtitle">Tap the seal to open your birthday letter.</p>
+      <div id="envelopeBox" class="envelope-box">
+        <div class="envelope-back"></div>
+        <div class="envelope-letter" id="envelopeLetter">
+          <div class="letter-scroll">
+            <p id="envelopeMessageBody"></p>
+            <span class="letter-signoff">— Your Guriiiiii ❤️</span>
+          </div>
+        </div>
+        <div class="envelope-front"></div>
+        <div class="envelope-flap"></div>
+        <div class="envelope-seal" aria-hidden="true">♡</div>
+      </div>
+      <div class="envelope-buttons">
+        <button id="openEnvelopeBtn" class="primary-button" type="button">Read my letter ♡</button>
+        <button id="closeEnvelopeBtn" class="secondary-button hidden" type="button">Enter celebration ✦</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="hugOverlay" class="hug-overlay hidden" role="status" aria-live="polite">
+    <div class="hug-aura"></div>
+    <div class="hug-scene">
+      <div class="hug-ring"></div>
+      <div class="hug-embrace" aria-hidden="true">
+        <span class="embrace-person person-left"></span>
+        <span class="embrace-arm arm-left"></span>
+        <span class="embrace-person person-right"></span>
+        <span class="embrace-arm arm-right"></span>
+        <span class="embrace-heart">❤️</span>
+      </div>
+      <h3 id="hugTitle">A warm virtual hug 🤗</h3>
+      <p id="hugSubtitle">Your Guriiiiii is wrapping you in the biggest hug.</p>
+      <small>Tap anywhere to continue</small>
+    </div>
+  </div>
+
+  <div id="blowModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="blowModalTitle">
+    <div class="modal-card glass blow-modal-card">
+      <button class="modal-close" id="closeBlowModalX" type="button" aria-label="Cancel candle blowing">×</button>
+      <div class="eyebrow"><span>✦</span> MAKE YOUR BIRTHDAY WISH <span>✦</span></div>
+      <h3 id="blowModalTitle">Make a wish, Guriiiii! ✨</h3>
+      <p class="blow-prompt">Bring your lips close to the microphone and gently blow to make your birthday wish come true.</p>
+      <div id="blowMicAnim" class="blow-mic-stage">
+        <span class="blow-mic-ring ring-outer"></span>
+        <span class="blow-mic-ring ring-inner"></span>
+        <span class="blow-mic-core" aria-hidden="true">🎙️</span>
+      </div>
+      <p id="blowStateText" class="blow-state-text">Allow microphone access to blow your candles.</p>
+      <div class="blow-meter-track" aria-hidden="true">
+        <div id="blowMeterFill" class="blow-meter-fill"></div>
+      </div>
+      <div class="blow-modal-actions">
+        <button id="retryBlowBtn" class="primary-button hidden" type="button">Try Again ✧</button>
+        <button id="cancelBlowBtn" class="secondary-button" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+  <div id="letterModal" class="modal hidden">
+    <div class="modal-card glass">
+      <button class="modal-close" id="closeModal" type="button">×</button>
+      <div class="eyebrow">WRITE SOMETHING FROM YOUR HEART ❤️</div>
+      <h3>Edit your birthday letter.</h3>
+      <textarea id="letterInput" maxlength="5000" placeholder="Tell Guriiiii what you wish you could say in person…"></textarea>
+      <button id="saveLetter" class="primary-button" type="button">Save Message ♡</button>
+    </div>
+  </div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
