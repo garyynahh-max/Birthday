@@ -9,7 +9,12 @@ const { Server } = require("socket.io");
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: false }, maxHttpBufferSize: 1e6 });
+app.set("trust proxy", 1);
+const io = new Server(server, {
+  pingInterval: 15000,
+  pingTimeout: 20000,
+  maxHttpBufferSize: 1e6
+});
 
 const MAX_PEOPLE = 2;
 const MAX_MESSAGE_LEN = 5000;
@@ -54,35 +59,54 @@ app.use(express.static(path.join(__dirname, "public")));
 app.get("/health", (_req, res) => res.json({ ok: true, service: "LDR Birthday Experience" }));
 
 app.get("/config", (_req, res) => {
-  const iceServers = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
-  const turnUrls = String(process.env.TURN_URL || "")
+  const stunUrls = String(process.env.STUN_URL || "")
     .split(",")
     .map(x => x.trim())
     .filter(Boolean);
-  if (turnUrls.length && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
+  const iceServers = [
+    {
+      urls: stunUrls.length
+        ? stunUrls
+        : ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun2.l.google.com:19302"]
+    }
+  ];
+  const turnUrls = String(process.env.TURN_URL || process.env.TURN_URLS || "")
+    .split(",")
+    .map(x => x.trim())
+    .filter(Boolean);
+  const turnUsername = process.env.TURN_USERNAME || "";
+  const turnCredential = process.env.TURN_CREDENTIAL || process.env.TURN_PASSWORD || "";
+  const hasTurn = Boolean(turnUrls.length && turnUsername && turnCredential);
+  if (hasTurn) {
     iceServers.push({
       urls: turnUrls,
-      username: process.env.TURN_USERNAME,
-      credential: process.env.TURN_CREDENTIAL
+      username: turnUsername,
+      credential: turnCredential
     });
   }
   res.set("Cache-Control", "no-store");
-  res.json({ iceServers });
+  res.json({ iceServers, hasTurn });
 });
 
-const rooms = new Map(); // room -> Set<socketId>
+const rooms = new Map(); // room -> Map<socketId, { socketId, participantId, name, isHost }>
 const roomStates = new Map(); // room -> persistent state object
 
 function cleanRoom(value) {
   return String(value || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 32);
 }
 
-function cleanName(value, fallback) {
+function cleanName(value, fallback = "") {
   const cleaned = String(value || "")
     .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\s+/g, " ")
     .trim()
     .slice(0, 40);
   return cleaned || fallback;
+}
+
+function cleanParticipantId(value) {
+  const cleaned = String(value || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+  return cleaned.length >= 8 ? cleaned : "";
 }
 
 function sanitizeMessage(value) {
@@ -114,7 +138,7 @@ function getOrCreateRoomState(room) {
       room,
       hostToken: crypto.randomBytes(24).toString("hex"),
       hostClaimed: false,
-      hostName: "Guriiiiii",
+      hostName: "",
       herName: "Guriiiii",
       message: DEFAULT_BIRTHDAY_MESSAGE,
       messageUpdatedAt: Date.now(),
@@ -179,7 +203,7 @@ app.get("/api/rooms/:room/state", (req, res) => {
       room,
       exists: false,
       hasHost: false,
-      hostName: "Guriiiiii",
+      hostName: "",
       herName: "Guriiiii",
       message: DEFAULT_BIRTHDAY_MESSAGE,
       cake: { hasBlown: false, hasCut: false },
@@ -207,7 +231,8 @@ app.post("/api/rooms/:room/message", (req, res) => {
   if (!message) return res.status(400).json({ error: "Please write a birthday message before saving." });
 
   state.hostClaimed = true;
-  state.hostName = cleanName(req.body?.hostName, state.hostName);
+  const submittedHostName = cleanName(req.body?.hostName);
+  if (submittedHostName) state.hostName = submittedHostName;
   state.herName = cleanName(req.body?.herName, state.herName);
   state.message = message;
   state.messageUpdatedAt = Date.now();
@@ -341,12 +366,35 @@ function leaveCurrentRoom(socket) {
 }
 
 io.on("connection", socket => {
-  socket.on("join-room", ({ room: rawRoom, name, role, hostToken, herName } = {}) => {
+  socket.on("join-room", ({ room: rawRoom, name, participantId: rawPid, role, hostToken, herName } = {}) => {
     const room = cleanRoom(rawRoom);
     if (!room || room.length < 4) return socket.emit("room-error", "Please enter a valid room code (at least 4 characters).");
+
+    const participantName = cleanName(name);
+    if (!participantName) {
+      return socket.emit("room-error", "Please enter your name before joining.");
+    }
+
     if (socket.data.room && socket.data.room !== room) leaveCurrentRoom(socket);
 
-    const members = rooms.get(room) || new Set();
+    const members = rooms.get(room) || new Map();
+    const participantId = cleanParticipantId(rawPid);
+
+    // If the same browser session refreshed/reconnected before pingTimeout, replace its stale socket cleanly.
+    if (participantId) {
+      for (const [existingId, member] of members.entries()) {
+        if (member.participantId === participantId && existingId !== socket.id) {
+          const oldSocket = io.sockets.sockets.get(existingId);
+          if (oldSocket) {
+            leaveCurrentRoom(oldSocket);
+            oldSocket.disconnect(true);
+          } else {
+            members.delete(existingId);
+          }
+        }
+      }
+    }
+
     if (!members.has(socket.id) && members.size >= MAX_PEOPLE) {
       return socket.emit("room-error", "This private room already has two people.");
     }
@@ -361,34 +409,42 @@ io.on("connection", socket => {
       state.hostClaimed = true;
     }
 
-    const fallbackName = isHost ? state.hostName : state.herName;
-    const displayName = cleanName(name, fallbackName);
     if (isHost) {
-      state.hostName = displayName;
+      state.hostName = participantName;
       if (herName) state.herName = cleanName(herName, state.herName);
     }
 
     const alreadyMember = members.has(socket.id);
-    members.add(socket.id);
+    members.set(socket.id, {
+      socketId: socket.id,
+      participantId,
+      name: participantName,
+      isHost
+    });
     rooms.set(room, members);
     socket.join(room);
     socket.data.room = room;
-    socket.data.name = displayName;
+    socket.data.name = participantName;
+    socket.data.participantId = participantId;
     socket.data.isHost = isHost;
 
-    const otherPeers = [...members].filter(id => id !== socket.id);
+    const otherPeers = [...members.values()].filter(p => p.socketId !== socket.id);
+    const otherPeer = otherPeers[0] || null;
     socket.emit("room-joined", {
       room,
       peers: otherPeers.length,
-      peerId: otherPeers[0] || null,
+      peerId: otherPeer ? otherPeer.socketId : null,
+      peerName: otherPeer ? otherPeer.name : "",
+      peerIsHost: otherPeer ? otherPeer.isHost : false,
       selfId: socket.id,
+      selfName: participantName,
       isHost,
       hostToken: isHost ? state.hostToken : null,
       roomState: buildPublicRoomState(room, state)
     });
 
     if (!alreadyMember) {
-      socket.to(room).emit("peer-joined", { peerId: socket.id, name: socket.data.name, isHost });
+      socket.to(room).emit("peer-joined", { peerId: socket.id, name: participantName, isHost });
       io.to(room).emit("room-count", members.size);
     }
   });
@@ -486,7 +542,7 @@ io.on("connection", socket => {
       const room = socket.data.room;
       if (!room || !rooms.has(room) || !rooms.get(room).has(socket.id)) return;
       const data = payload && typeof payload === "object" ? payload : {};
-      socket.to(room).emit(event, { ...data, from: socket.id });
+      socket.to(room).emit(event, { ...data, from: socket.id, senderName: socket.data.name });
     });
   });
 

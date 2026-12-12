@@ -42,13 +42,13 @@
         <p class="muted">Roses, moonlight and all my love — from Your Guriiiiii.</p>
 
         <div class="role-toggle" role="group" aria-label="Select your role">
-          <button type="button" id="roleHostBtn" class="role-pill active">I'm Guriiiiii (Host)</button>
-          <button type="button" id="roleRecipientBtn" class="role-pill">I'm Guriiiii (Birthday Girl)</button>
+          <button type="button" id="roleHostBtn" class="role-pill active">Host (Sending surprise)</button>
+          <button type="button" id="roleRecipientBtn" class="role-pill">Birthday Girl (Joining)</button>
         </div>
 
         <div class="form-grid">
-          <label>Your name<input id="yourName" maxlength="40" value="Guriiiiii" placeholder="Your name" autocomplete="nickname"></label>
-          <label>Birthday girl's name<input id="herName" maxlength="40" value="Guriiiii" placeholder="Her name"></label>
+          <label>Your name<input id="yourName" maxlength="40" placeholder="Enter your name" autocomplete="nickname" required></label>
+          <label id="herNameField">Birthday girl's name<input id="herName" maxlength="40" value="Guriiiii" placeholder="Birthday girl's name"></label>
         </div>
 
         <label class="room-label">Private room code <span class="hint">Share the same code with each other</span>
@@ -82,14 +82,14 @@
       <div class="celebration-heading">
         <div class="eyebrow"><span>☾</span> TONIGHT, EVERY STAR IS WISHING FOR YOU <span>✦</span></div>
         <h2>Happy Birthday, <em id="herHeading">Guriiiii ❤️</em> <span class="heading-heart">♡</span></h2>
-        <p class="intro">From Your Guriiiiii, with all the love in this universe. If I could, I'd be right there beside you.</p>
+        <p class="intro">From <span id="hostSubtitleName">your person</span>, with all the love in this universe. If I could, I'd be right there beside you.</p>
       </div>
 
       <section class="call-panel glass">
         <div class="panel-heading"><div><span class="section-kicker">OUR LITTLE WINDOW</span><h3>Face to face, miles apart.</h3></div><div class="connection-group"><span class="camera-pill" id="cameraStatus">Camera off</span><div class="connection"><span class="live-dot waiting" id="connectionDot"></span><span id="connectionText">Waiting for your person</span></div></div></div>
         <div class="video-grid">
-          <div class="video-tile remote-tile"><video id="remoteVideo" autoplay playsinline></video><div id="remotePlaceholder" class="video-placeholder"><span class="placeholder-heart">♡</span><b id="remotePlaceholderTitle">Waiting for your person</b><small id="remotePlaceholderNote">They'll appear here when they join.</small></div><span class="video-name" id="remoteName">Guriiiii</span></div>
-          <div class="video-tile local-tile"><video id="localVideo" autoplay muted playsinline></video><div id="localPlaceholder" class="video-placeholder"><span class="placeholder-heart">✧</span><b id="localPlaceholderTitle">Camera off</b><small id="localPlaceholderNote">Click Camera to preview your video.</small></div><span class="video-name" id="localNameBadge">YOU</span></div>
+          <div class="video-tile remote-tile"><video id="remoteVideo" autoplay playsinline></video><div id="remotePlaceholder" class="video-placeholder"><span class="placeholder-heart">♡</span><b id="remotePlaceholderTitle">Waiting for your person</b><small id="remotePlaceholderNote">They'll appear here when they join.</small></div><span class="video-name" id="remoteName">Waiting…</span></div>
+          <div class="video-tile local-tile"><video id="localVideo" autoplay muted playsinline></video><div id="localPlaceholder" class="video-placeholder"><span class="placeholder-heart">✧</span><b id="localPlaceholderTitle">Camera off</b><small id="localPlaceholderNote">Click Camera to preview your video.</small></div><span class="video-name" id="localNameBadge">You</span></div>
         </div>
         <div class="call-controls">
           <button id="cameraBtn" class="control-button" type="button" title="Turn camera on" aria-pressed="false">▣ <span>Camera</span></button>

@@ -15,20 +15,25 @@ const DEFAULT_BIRTHDAY_MESSAGE = [
   "Your Guriiiiii ❤️"
 ].join("\n");
 
-let room = "", myName = "Guriiiiii", herName = "Guriiiii", hostDisplayName = "Guriiiiii", peerId = null;
+let room = "", myName = "", peerName = "", herName = "Guriiiii", hostDisplayName = "", peerId = null;
 let selectedRole = "host", isHost = true, hostToken = "";
 let roomMessage = DEFAULT_BIRTHDAY_MESSAGE, welcomeMessageDirty = false;
 let localStream = null, remoteStream = null, peerConnection = null;
 let cameraOn = false, micOn = false;
 let joined = false, callActive = true, peerInCall = false;
 let isRequestingMedia = false, remoteCameraOn = null;
-let makingOffer = false, ignoreOffer = false, negotiationQueued = false;
+let makingOffer = false, ignoreOffer = false, negotiationQueued = false, isHandlingRemoteOffer = false, isSyncingTracks = false;
 let pendingIceCandidates = [];
+let hasTurnConfigured = false, iceRestartAttempted = false, iceRestartTimer = 0;
 let hasCut = false, hasBlown = false, toastTimer, bannerTimer, hugTimer;
 let currentMusicSync = null, loadedAudioUrl = "", isSeekingMusic = false;
 const remoteVideo = $("remoteVideo"), localVideo = $("localVideo");
 const birthdayAudio = $("birthdayAudio");
-const rtcConfigFallback = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+const rtcConfigFallback = {
+  iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }],
+  iceCandidatePoolSize: 4,
+  bundlePolicy: "max-bundle"
+};
 let rtcConfig = rtcConfigFallback;
 
 function toast(message) {
@@ -37,6 +42,50 @@ function toast(message) {
 }
 function makeRoom() { return "LOVE-" + Math.random().toString(36).slice(2, 7).toUpperCase(); }
 function normalizeRoom(val) { return String(val || "").trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 32); }
+function sanitizeName(val) {
+  return String(val || "")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 40);
+}
+function getOrCreateParticipantId() {
+  try {
+    let pid = sessionStorage.getItem("ldrParticipantId");
+    if (!pid || pid.length < 8) {
+      pid = typeof crypto?.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+      sessionStorage.setItem("ldrParticipantId", pid);
+    }
+    return pid;
+  } catch {
+    return `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  }
+}
+function getSavedSelfName(code) {
+  try {
+    return sanitizeName((code && sessionStorage.getItem(`ldrSelfName:${code}`)) || sessionStorage.getItem("ldrSelfName") || "");
+  } catch {
+    return "";
+  }
+}
+function saveSelfName(code, name) {
+  const cleaned = sanitizeName(name);
+  if (!cleaned) return;
+  try {
+    sessionStorage.setItem("ldrSelfName", cleaned);
+    if (code) sessionStorage.setItem(`ldrSelfName:${code}`, cleaned);
+  } catch {}
+}
+function getSavedRole(code) {
+  if (!code) return "";
+  try { return sessionStorage.getItem(`ldrSelfRole:${code}`) || ""; } catch { return ""; }
+}
+function saveRole(code, role) {
+  if (!code || !role) return;
+  try { sessionStorage.setItem(`ldrSelfRole:${code}`, role); } catch {}
+}
 function getSavedHostToken(code) {
   if (!code) return "";
   try { return sessionStorage.getItem(`ldrHostToken:${code}`) || ""; } catch { return ""; }
@@ -52,12 +101,7 @@ function setWelcomeRole(role) {
   $("roleHostBtn").classList.toggle("active", selectedRole === "host");
   $("roleRecipientBtn").classList.toggle("active", selectedRole === "recipient");
   $("hostMessageBuilder").classList.toggle("hidden", selectedRole !== "host");
-  const curName = $("yourName").value.trim();
-  if (selectedRole === "recipient" && (!curName || curName === "Guriiiiii")) {
-    $("yourName").value = "Guriiiii";
-  } else if (selectedRole === "host" && (!curName || curName === "Guriiiii")) {
-    $("yourName").value = "Guriiiiii";
-  }
+  $("herNameField").classList.toggle("hidden", selectedRole === "recipient");
 }
 
 $("roleHostBtn").onclick = () => setWelcomeRole("host");
@@ -99,6 +143,7 @@ async function saveWelcomeMessageToServer(targetRoom) {
     return false;
   }
   const existingToken = hostToken || getSavedHostToken(cleanCode);
+  const enteredHostName = sanitizeName($("yourName").value);
   try {
     const res = await fetch(`/api/rooms/${encodeURIComponent(cleanCode)}/message`, {
       method: "POST",
@@ -108,8 +153,8 @@ async function saveWelcomeMessageToServer(targetRoom) {
       },
       body: JSON.stringify({
         message: msg,
-        hostName: $("yourName").value.trim() || "Guriiiiii",
-        herName: $("herName").value.trim() || "Guriiiii",
+        hostName: enteredHostName,
+        herName: sanitizeName($("herName").value) || "Guriiiii",
         hostToken: existingToken
       })
     });
@@ -144,30 +189,36 @@ $("generateRoom").onclick = () => {
 };
 
 const params = new URLSearchParams(location.search);
-if (params.get("room")) {
-  const initialRoom = normalizeRoom(params.get("room"));
-  $("roomCode").value = initialRoom;
-  if (initialRoom.length >= 4) {
-    const savedTok = getSavedHostToken(initialRoom);
-    if (savedTok) hostToken = savedTok;
-    fetch(`/api/rooms/${encodeURIComponent(initialRoom)}/state`, { cache: "no-store" })
-      .then(r => (r.ok ? r.json() : null))
-      .then(state => {
-        if (!state) return;
-        if (state.message) {
-          roomMessage = state.message;
-          $("hostWelcomeMessage").value = state.message;
-        }
-        if (state.herName) $("herName").value = state.herName;
-        if (state.exists && state.hasHost && !savedTok) {
-          setWelcomeRole("recipient");
-        } else if (savedTok) {
-          setWelcomeRole("host");
-          $("welcomeSaveStatus").textContent = `Saved to room ${initialRoom} ✓`;
-        }
-      })
-      .catch(() => {});
-  }
+const initialRoomParam = params.get("room") ? normalizeRoom(params.get("room")) : "";
+if (initialRoomParam) $("roomCode").value = initialRoomParam;
+const restoredSelfName = getSavedSelfName(initialRoomParam);
+if (restoredSelfName && !$("yourName").value) {
+  $("yourName").value = restoredSelfName;
+}
+
+if (initialRoomParam.length >= 4) {
+  const savedTok = getSavedHostToken(initialRoomParam);
+  const savedRole = getSavedRole(initialRoomParam);
+  if (savedTok) hostToken = savedTok;
+  fetch(`/api/rooms/${encodeURIComponent(initialRoomParam)}/state`, { cache: "no-store" })
+    .then(r => (r.ok ? r.json() : null))
+    .then(state => {
+      if (!state) return;
+      if (state.message) {
+        roomMessage = state.message;
+        $("hostWelcomeMessage").value = state.message;
+      }
+      if (state.herName) $("herName").value = state.herName;
+      if (savedRole === "recipient") {
+        setWelcomeRole("recipient");
+      } else if (savedTok) {
+        setWelcomeRole("host");
+        $("welcomeSaveStatus").textContent = `Saved to room ${initialRoomParam} ✓`;
+      } else if (state.exists && state.hasHost) {
+        setWelcomeRole("recipient");
+      }
+    })
+    .catch(() => {});
 }
 
 function setCameraStatus(text, stateClass = "") {
@@ -241,12 +292,20 @@ function refreshRemoteVideoVisibility() {
   $("remotePlaceholder").classList.toggle("hidden", hasFrames);
   if (hasFrames) return;
 
+  const remoteLabel = peerName || "Your person";
   if (!callActive) {
     setRemotePlaceholder("Call ended", "Click Rejoin whenever you're ready.");
   } else if (!peerId || !peerInCall) {
     setRemotePlaceholder("Waiting for your person", "They'll appear here when they join.");
+  } else if (peerConnection?.connectionState === "failed" || peerConnection?.iceConnectionState === "failed") {
+    setRemotePlaceholder(
+      "Connection failed",
+      hasTurnConfigured
+        ? "Could not reach your partner's device. Tap Rejoin to retry."
+        : "Mobile networks often need a TURN relay configured on the server."
+    );
   } else if (remoteCameraOn === false) {
-    setRemotePlaceholder(`${herName}'s camera is off`, "You're connected — their camera is paused.");
+    setRemotePlaceholder(`${remoteLabel}'s camera is off`, "You're connected — their camera is paused.");
   } else {
     setRemotePlaceholder("Connecting video…", "Waiting for their camera stream.");
   }
@@ -268,13 +327,15 @@ function refreshCallStatus() {
   if (state === "connected" || iceState === "connected" || iceState === "completed") {
     if (state !== "failed" && iceState !== "failed") {
       setConnectionStatus("Connected", "connected");
-      $("callFootnote").textContent = `Room ${room} · Connected face to face.`;
+      $("callFootnote").textContent = `Room ${room} · Connected face to face with ${peerName || "your person"}.`;
       return;
     }
   }
   if (state === "failed" || iceState === "failed") {
     setConnectionStatus("Connection failed", "failed");
-    $("callFootnote").textContent = "Could not establish the peer connection. Check your network or click Rejoin.";
+    $("callFootnote").textContent = hasTurnConfigured
+      ? "Could not establish the peer connection. Check your network or click Rejoin."
+      : "Connection failed between devices. Mobile networks often require a TURN relay configured on the server.";
   } else {
     setConnectionStatus("Connecting call", "connecting");
     $("callFootnote").textContent = `Room ${room} · Connecting your video call…`;
@@ -380,7 +441,7 @@ async function acquireLocalMedia({ wantVideo, wantAudio }) {
     isRequestingMedia = false;
     updateMediaUI();
     if (joined) socket.emit("media-state", { cameraOn, micOn });
-    if (peerConnection && callActive && peerInCall) {
+    if (peerConnection && callActive && peerInCall && (peerConnection.currentRemoteDescription !== null || !isPolite())) {
       await syncTracksToPeerConnection(peerConnection);
     }
     return localStream;
@@ -404,6 +465,25 @@ function isPolite() {
   return Boolean(socket.id && peerId && socket.id < peerId);
 }
 
+async function attemptIceRestart(pc) {
+  if (peerConnection !== pc || iceRestartAttempted || isPolite() || !peerId || !callActive || !peerInCall) return;
+  iceRestartAttempted = true;
+  try {
+    if (typeof pc.restartIce === "function") pc.restartIce();
+    if (pc.signalingState === "stable") {
+      makingOffer = true;
+      const offer = await pc.createOffer({ iceRestart: true });
+      if (peerConnection !== pc) return;
+      await pc.setLocalDescription(offer);
+      socket.emit("webrtc-offer", { description: pc.localDescription });
+    }
+  } catch (err) {
+    console.warn("ICE restart failed:", err);
+  } finally {
+    makingOffer = false;
+  }
+}
+
 function createPeerConnection() {
   if (peerConnection) return peerConnection;
   const pc = new RTCPeerConnection(rtcConfig);
@@ -412,6 +492,10 @@ function createPeerConnection() {
   makingOffer = false;
   ignoreOffer = false;
   negotiationQueued = false;
+  isHandlingRemoteOffer = false;
+  isSyncingTracks = false;
+  iceRestartAttempted = false;
+  clearTimeout(iceRestartTimer);
   remoteStream = new MediaStream();
   remoteVideo.srcObject = remoteStream;
 
@@ -423,10 +507,10 @@ function createPeerConnection() {
 
   pc.ontrack = ({ track }) => {
     if (peerConnection !== pc) return;
-    remoteStream.getTracks()
-      .filter(existing => existing.kind === track.kind)
-      .forEach(old => remoteStream.removeTrack(old));
-    remoteStream.addTrack(track);
+    const keptTracks = remoteStream
+      ? remoteStream.getTracks().filter(existing => existing.kind !== track.kind && existing.readyState === "live")
+      : [];
+    remoteStream = new MediaStream([...keptTracks, track]);
     remoteVideo.srcObject = remoteStream;
     remoteVideo.play().catch(() => {});
     if (track.kind === "video") {
@@ -441,11 +525,18 @@ function createPeerConnection() {
     if (peerConnection !== pc) return;
     const state = pc.connectionState;
     if (state === "connected") {
+      clearTimeout(iceRestartTimer);
+      iceRestartAttempted = false;
       setConnectionStatus("Connected", "connected");
       socket.emit("media-state", { cameraOn, micOn });
     } else if (state === "failed") {
-      setConnectionStatus("Connection failed", "failed");
-      toast("Call connection failed. Try clicking Rejoin.");
+      if (!iceRestartAttempted && !isPolite()) {
+        attemptIceRestart(pc);
+      } else {
+        setConnectionStatus("Connection failed", "failed");
+        refreshRemoteVideoVisibility();
+        toast("Call connection failed. Try clicking Rejoin.");
+      }
     } else if (state === "connecting" || state === "disconnected") {
       setConnectionStatus("Connecting call", "connecting");
     }
@@ -454,22 +545,43 @@ function createPeerConnection() {
 
   pc.oniceconnectionstatechange = () => {
     if (peerConnection !== pc) return;
-    if (pc.iceConnectionState === "failed") {
-      setConnectionStatus("Connection failed", "failed");
-    } else if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
+    const ice = pc.iceConnectionState;
+    if (ice === "connected" || ice === "completed") {
+      clearTimeout(iceRestartTimer);
+      iceRestartAttempted = false;
       if (pc.connectionState !== "failed") setConnectionStatus("Connected", "connected");
+      refreshCallStatus();
+    } else if (ice === "disconnected") {
+      setConnectionStatus("Connecting call", "connecting");
+      clearTimeout(iceRestartTimer);
+      iceRestartTimer = setTimeout(() => {
+        if (peerConnection === pc && (pc.iceConnectionState === "disconnected" || pc.iceConnectionState === "failed")) {
+          attemptIceRestart(pc);
+        }
+      }, 3500);
+    } else if (ice === "failed") {
+      if (!iceRestartAttempted && !isPolite()) {
+        attemptIceRestart(pc);
+      } else {
+        setConnectionStatus("Connection failed", "failed");
+        refreshRemoteVideoVisibility();
+        refreshCallStatus();
+      }
     }
   };
 
   pc.onnegotiationneeded = () => {
-    if (peerConnection === pc) triggerOffer(pc);
+    if (peerConnection === pc && !isSyncingTracks && !isHandlingRemoteOffer) {
+      triggerOffer(pc);
+    }
   };
 
   return pc;
 }
 
 async function triggerOffer(pc) {
-  if (peerConnection !== pc || !peerId || !callActive || !peerInCall) return;
+  if (peerConnection !== pc || !peerId || !callActive || !peerInCall || isSyncingTracks || isHandlingRemoteOffer) return;
+  if (isPolite() && pc.currentRemoteDescription === null) return;
   if (makingOffer || pc.signalingState !== "stable") {
     negotiationQueued = true;
     return;
@@ -478,39 +590,59 @@ async function triggerOffer(pc) {
   try {
     makingOffer = true;
     const offer = await pc.createOffer();
-    if (peerConnection !== pc) return;
+    if (peerConnection !== pc || isHandlingRemoteOffer || pc.signalingState !== "stable") return;
     await pc.setLocalDescription(offer);
     socket.emit("webrtc-offer", { description: pc.localDescription });
   } catch (err) {
     console.error("WebRTC offer error:", err);
   } finally {
     makingOffer = false;
-    if (negotiationQueued && peerConnection === pc && pc.signalingState === "stable") {
+    if (negotiationQueued && peerConnection === pc && !isHandlingRemoteOffer && pc.signalingState === "stable") {
       negotiationQueued = false;
       triggerOffer(pc);
     }
   }
 }
 
-async function syncTracksToPeerConnection(pc, { addMissingRecvTransceivers = false } = {}) {
+function findActiveTransceiver(pc, kind) {
+  const candidates = pc.getTransceivers().filter(
+    t => !t.stopped && t.currentDirection !== "stopped" && t.receiver?.track?.kind === kind
+  );
+  return candidates.find(t => t.mid !== null) || candidates[0] || null;
+}
+
+async function syncTracksToPeerConnection(pc, { addMissingRecvTransceivers = false, triggerNegotiation = true } = {}) {
   if (!pc || peerConnection !== pc) return;
-  for (const kind of ["audio", "video"]) {
-    const track = getLiveTracks(kind)[0] || null;
-    const transceiver = pc.getTransceivers().find(t => t.receiver?.track?.kind === kind);
-    if (track) {
-      if (transceiver) {
-        if (transceiver.sender.track !== track) {
-          await transceiver.sender.replaceTrack(track);
+  isSyncingTracks = true;
+  let changed = false;
+  try {
+    for (const kind of ["audio", "video"]) {
+      const track = getLiveTracks(kind)[0] || null;
+      const transceiver = findActiveTransceiver(pc, kind);
+      if (track) {
+        if (transceiver) {
+          if (transceiver.sender.track !== track) {
+            await transceiver.sender.replaceTrack(track);
+            changed = true;
+          }
+          if (transceiver.direction !== "sendrecv" && transceiver.direction !== "sendonly") {
+            transceiver.direction = "sendrecv";
+            changed = true;
+          }
+        } else {
+          pc.addTrack(track, localStream);
+          changed = true;
         }
-        if (transceiver.direction !== "sendrecv" && transceiver.direction !== "sendonly") {
-          transceiver.direction = "sendrecv";
-        }
-      } else {
-        pc.addTrack(track, localStream);
+      } else if (addMissingRecvTransceivers && !transceiver) {
+        pc.addTransceiver(kind, { direction: "recvonly" });
+        changed = true;
       }
-    } else if (addMissingRecvTransceivers && !transceiver) {
-      pc.addTransceiver(kind, { direction: "recvonly" });
     }
+  } finally {
+    isSyncingTracks = false;
+  }
+  if (changed && triggerNegotiation && !isHandlingRemoteOffer && peerConnection === pc) {
+    await triggerOffer(pc);
   }
 }
 
@@ -530,12 +662,17 @@ async function startPeerCall() {
   if (!joined || !callActive || !peerId || !peerInCall) return;
   const pc = createPeerConnection();
   setConnectionStatus("Connecting call", "connecting");
-  await syncTracksToPeerConnection(pc, { addMissingRecvTransceivers: !isPolite() });
+  // Only the initiator creates initial transceivers/offer to avoid initial offer glare on mobile networks.
+  if (!isPolite() || pc.currentRemoteDescription !== null) {
+    await syncTracksToPeerConnection(pc, { addMissingRecvTransceivers: !isPolite() });
+  }
   refreshRemoteVideoVisibility();
   refreshCallStatus();
 }
 
 function closePeer() {
+  clearTimeout(iceRestartTimer);
+  iceRestartAttempted = false;
   if (peerConnection) {
     peerConnection.onicecandidate = null;
     peerConnection.ontrack = null;
@@ -549,6 +686,8 @@ function closePeer() {
   makingOffer = false;
   ignoreOffer = false;
   negotiationQueued = false;
+  isHandlingRemoteOffer = false;
+  isSyncingTracks = false;
   remoteCameraOn = null;
   if (remoteStream) {
     remoteStream.getTracks().forEach(t => remoteStream.removeTrack(t));
@@ -562,13 +701,17 @@ remoteVideo.addEventListener("loadeddata", refreshRemoteVideoVisibility);
 
 function applyMessageUI(message, senderName) {
   roomMessage = message || DEFAULT_BIRTHDAY_MESSAGE;
-  hostDisplayName = senderName || hostDisplayName || "Guriiiiii";
+  const cleanHost = sanitizeName(senderName);
+  if (cleanHost) hostDisplayName = cleanHost;
+  const hostLabel = hostDisplayName || "your person";
+  const signoffLabel = hostDisplayName || "Your Host";
   $("letterText").textContent = roomMessage;
   $("envelopeMessageBody").textContent = roomMessage;
   $("envelopeTitle").textContent = `A little surprise for you, ${herName}`;
-  $("envelopeSubtitle").textContent = `From Your ${hostDisplayName} — tap the seal to open your letter.`;
+  $("envelopeSubtitle").textContent = `From ${signoffLabel} — tap the seal to open your letter.`;
+  $("hostSubtitleName").textContent = hostLabel;
   const signoff = $("envelopeOverlay").querySelector(".letter-signoff");
-  if (signoff) signoff.textContent = `— Your ${hostDisplayName} ❤️`;
+  if (signoff) signoff.textContent = `— ${signoffLabel} ❤️`;
 }
 
 function openEnvelopeModal(openedImmediately = false) {
@@ -590,12 +733,38 @@ $("closeEnvelopeBtn").onclick = () => $("envelopeOverlay").classList.add("hidden
 $("closeEnvelopeX").onclick = () => $("envelopeOverlay").classList.add("hidden");
 $("reopenEnvelopeBtn").onclick = () => openEnvelopeModal(false);
 
+async function fetchIceConfig() {
+  try {
+    const r = await fetch("/config", { cache: "no-store" });
+    if (r.ok) {
+      const c = await r.json();
+      if (c.iceServers?.length) {
+        rtcConfig = {
+          iceServers: c.iceServers,
+          iceCandidatePoolSize: 4,
+          bundlePolicy: "max-bundle"
+        };
+      }
+      hasTurnConfigured = Boolean(c.hasTurn);
+    }
+  } catch {}
+}
+
 $("enterBtn").onclick = async () => {
-  herName = $("herName").value.trim() || "Guriiiii";
-  myName = $("yourName").value.trim() || (selectedRole === "recipient" ? herName : "Guriiiiii");
+  const enteredName = sanitizeName($("yourName").value);
+  if (!enteredName) {
+    $("yourName").focus();
+    return toast("Please enter your name before joining.");
+  }
+  myName = enteredName;
+  herName = sanitizeName($("herName").value) || "Guriiiii";
   room = normalizeRoom($("roomCode").value.trim() || makeRoom());
   if (room.length < 4) return toast("Please use a room code with at least 4 characters.");
   $("roomCode").value = room;
+  $("yourName").value = myName;
+  saveSelfName(room, myName);
+  saveRole(room, selectedRole);
+
   $("enterBtn").disabled = true; $("enterBtn").textContent = "Opening your little world…";
 
   if (selectedRole === "host") {
@@ -611,27 +780,28 @@ $("enterBtn").onclick = async () => {
     }
   }
 
-  try {
-    const r = await fetch("/config", { cache: "no-store" });
-    if (r.ok) { const c = await r.json(); if (c.iceServers?.length) rtcConfig = c; }
-  } catch {}
+  await fetchIceConfig();
   socket.emit("join-room", {
     room,
     name: myName,
+    participantId: getOrCreateParticipantId(),
     role: selectedRole,
     hostToken: selectedRole === "host" ? (hostToken || getSavedHostToken(room)) : "",
     herName
   });
 };
 
-socket.on("connect", () => {
-  if (joined && room) {
+socket.on("connect", async () => {
+  if (joined && room && myName) {
     closePeer();
     peerId = null;
+    peerName = "";
     peerInCall = false;
+    await fetchIceConfig();
     socket.emit("join-room", {
       room,
       name: myName,
+      participantId: getOrCreateParticipantId(),
       role: isHost ? "host" : "recipient",
       hostToken: isHost ? hostToken : "",
       herName
@@ -645,18 +815,32 @@ socket.on("room-error", msg => {
   $("enterBtn").innerHTML = 'Enter our little world <span>↗</span>';
 });
 
-socket.on("room-joined", async ({ room: joinedRoom, peers, peerId: existingPeerId, isHost: serverIsHost, hostToken: issuedToken, roomState }) => {
+socket.on("room-joined", async ({
+  room: joinedRoom,
+  peers,
+  peerId: existingPeerId,
+  peerName: existingPeerName,
+  selfName,
+  isHost: serverIsHost,
+  hostToken: issuedToken,
+  roomState
+}) => {
   const firstJoin = !joined;
   joined = true;
   room = joinedRoom;
+  myName = sanitizeName(selfName) || myName;
   peerId = existingPeerId || null;
+  peerName = sanitizeName(existingPeerName);
   peerInCall = peers > 0;
   isHost = Boolean(serverIsHost);
+  saveSelfName(room, myName);
+  saveRole(room, isHost ? "host" : "recipient");
   if (isHost && issuedToken) saveHostToken(room, issuedToken);
 
   if (roomState) {
     if (roomState.herName) herName = roomState.herName;
-    if (roomState.hostName) hostDisplayName = roomState.hostName;
+    if (roomState.hostName) hostDisplayName = sanitizeName(roomState.hostName);
+    else if (isHost) hostDisplayName = myName;
     applyMessageUI(roomState.message, hostDisplayName);
     if (roomState.cake?.hasBlown && !hasBlown) {
       hasBlown = true;
@@ -672,6 +856,7 @@ socket.on("room-joined", async ({ room: joinedRoom, peers, peerId: existingPeerI
       $("cutBtn").textContent = "♡ Cake shared!";
     }
   } else {
+    if (isHost) hostDisplayName = myName;
     applyMessageUI(roomMessage, hostDisplayName);
   }
 
@@ -680,8 +865,8 @@ socket.on("room-joined", async ({ room: joinedRoom, peers, peerId: existingPeerI
   $("celebration").classList.remove("hidden");
   $("herHeading").textContent = `${herName} ❤️`;
   $("cakeHerName").textContent = `${herName}.`;
-  $("remoteName").textContent = isHost ? herName : hostDisplayName;
-  $("localNameBadge").textContent = myName.toUpperCase();
+  $("localNameBadge").textContent = myName;
+  $("remoteName").textContent = peerName || "Waiting…";
 
   // Host-only vs recipient-only controls
   $("editLetterBtn").classList.toggle("hidden", !isHost);
@@ -715,7 +900,7 @@ socket.on("room-message", ({ message, hostName: senderHost, herName: updatedHer 
   if (updatedHer) herName = updatedHer;
   applyMessageUI(message, senderHost || hostDisplayName);
   if (!isHost) {
-    showReactionBanner(`💌 New birthday note from Your ${hostDisplayName}`);
+    showReactionBanner(`💌 New birthday note from ${hostDisplayName || "your host"}`);
   }
 });
 
@@ -725,11 +910,21 @@ socket.on("room-count", n => {
   }
 });
 
-socket.on("peer-joined", async ({ peerId: id }) => {
+socket.on("peer-joined", async ({ peerId: id, name, isHost: peerIsHost }) => {
+  if (peerConnection && peerId && peerId !== id) {
+    closePeer();
+  }
   peerId = id;
+  peerName = sanitizeName(name) || "Your person";
+  if (peerIsHost) {
+    hostDisplayName = peerName;
+    $("hostSubtitleName").textContent = hostDisplayName;
+  }
+  $("remoteName").textContent = peerName;
   peerInCall = true;
   remoteCameraOn = null;
-  toast("Your person has joined the celebration!");
+  toast(`${peerName} joined the celebration!`);
+  refreshMusicUI();
   if (callActive) {
     await startPeerCall();
   } else {
@@ -739,22 +934,30 @@ socket.on("peer-joined", async ({ peerId: id }) => {
 });
 
 socket.on("peer-left", () => {
+  const departed = peerName || "Your person";
   peerId = null;
+  peerName = "";
   peerInCall = false;
+  $("remoteName").textContent = "Waiting…";
   closePeer();
   refreshCallStatus();
-  toast("Your person left the room.");
+  refreshMusicUI();
+  toast(`${departed} left the room.`);
 });
 
 socket.on("call-leave", () => {
   peerInCall = false;
   closePeer();
   refreshCallStatus();
-  toast("Your person left the video call.");
+  toast(`${peerName || "Your person"} left the video call.`);
 });
 
-socket.on("call-join", async ({ from }) => {
+socket.on("call-join", async ({ from, senderName }) => {
   if (from) peerId = from;
+  if (senderName) {
+    peerName = sanitizeName(senderName) || peerName;
+    $("remoteName").textContent = peerName || "Waiting…";
+  }
   peerInCall = true;
   remoteCameraOn = null;
   if (callActive) {
@@ -784,10 +987,11 @@ socket.on("webrtc-offer", async ({ description, from }) => {
     ignoreOffer = !isPolite() && offerCollision;
     if (ignoreOffer) return;
 
+    isHandlingRemoteOffer = true;
     setConnectionStatus("Connecting call", "connecting");
     await pc.setRemoteDescription(description);
     await flushIceCandidates(pc);
-    await syncTracksToPeerConnection(pc);
+    await syncTracksToPeerConnection(pc, { triggerNegotiation: false });
 
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
@@ -800,6 +1004,8 @@ socket.on("webrtc-offer", async ({ description, from }) => {
     console.error("Failed handling WebRTC offer:", err);
     setConnectionStatus("Connection failed", "failed");
     toast("Could not connect the call. Try clicking Rejoin.");
+  } finally {
+    isHandlingRemoteOffer = false;
   }
 });
 
@@ -922,10 +1128,12 @@ function spawnReactionElements(count, className, buildFn) {
 
 function showHugOverlay(senderName, isRemote) {
   const overlay = $("hugOverlay");
+  const partnerLabel = peerName || "your person";
+  const senderLabel = senderName || partnerLabel;
   $("hugTitle").textContent = "A warm virtual hug 🤗";
   $("hugSubtitle").textContent = isRemote
-    ? `Your ${senderName} is wrapping you in the biggest hug across the miles.`
-    : `Sending the biggest warm hug to ${herName} 🤗`;
+    ? `${senderLabel} is wrapping you in the biggest hug across the miles.`
+    : `Sending the biggest warm hug to ${partnerLabel} 🤗`;
   overlay.classList.remove("hidden");
   clearTimeout(hugTimer);
   hugTimer = setTimeout(() => overlay.classList.add("hidden"), 3800);
@@ -943,8 +1151,8 @@ $("hugOverlay").onclick = () => {
 };
 
 function playReactionEffect(kind, emoji, senderName, isRemote) {
-  const fromLabel = senderName || (isRemote ? (isHost ? herName : hostDisplayName) : myName);
-  const targetLabel = isHost ? herName : hostDisplayName;
+  const fromLabel = senderName || (isRemote ? (peerName || "Your person") : myName);
+  const targetLabel = peerName || "your person";
   showReactionBanner(isRemote ? `${fromLabel} sent you ${emoji}` : `Sent ${emoji} to ${targetLabel}`);
 
   if (kind === "heart") {
@@ -1114,12 +1322,14 @@ function refreshMusicUI() {
   $("musicToggle").textContent = playing ? "Ⅱ" : "▶";
   $("musicSeek").disabled = !hasSong || !isHost;
 
+  const hostLabel = hostDisplayName || "your host";
+  const partnerLabel = peerName || "your person";
   if (!hasSong) {
     $("musicTrackName").classList.add("hidden");
     $("musicUnlockBtn").classList.add("hidden");
     $("musicStatus").textContent = isHost
       ? "Choose an MP3 or audio file to play together across both devices."
-      : `Waiting for ${hostDisplayName} to play a song for you…`;
+      : `Waiting for ${hostLabel} to play a song for you…`;
     return;
   }
 
@@ -1127,12 +1337,12 @@ function refreshMusicUI() {
   $("musicTrackName").classList.remove("hidden");
   if (currentMusicSync.playing) {
     $("musicStatus").textContent = isHost
-      ? `Playing together with ${herName} ❤️`
-      : `${hostDisplayName} is playing a song for you ❤️`;
+      ? `Playing together with ${partnerLabel} ❤️`
+      : `${hostLabel} is playing a song for you ❤️`;
   } else {
     $("musicStatus").textContent = isHost
       ? "Song paused — press play to listen together."
-      : `${hostDisplayName} paused the song.`;
+      : `${hostLabel} paused the song.`;
   }
 }
 
